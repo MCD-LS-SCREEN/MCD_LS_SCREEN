@@ -18,6 +18,7 @@ const CONFIG = {
   // The same Google Apps Script also passes the "Daily Board Content" Google Sheet
   // (DEI Corner, food pictures, holiday GIFs) to the board.
   contentRefreshMinutes: 10,
+  greetingMinutes: 5,   // how often the "Hello" greeting changes
   lunchProxyUrl: "https://script.google.com/macros/s/AKfycbzCZ27xBel4Xlm8iPHLWU0q6MHsdVlaSgFVfMt4cZqzFOaNIXv8kIYzZ_oYHqABLVGEXQ/exec",
   lunchRefreshMinutes: 60,
   // Your school's location. Find it by right-clicking your school in Google Maps.
@@ -347,6 +348,7 @@ header h1{font-size:clamp(22px,3vw,58px);font-weight:500}
 .next .k{color:var(--soft)}
 .next .v{font-weight:500;color:var(--accent)}
 .hello{margin-top:auto;padding-top:1.2vh;border-top:2px dashed var(--line)}
+.hello{transition:opacity .6s}.hello.fade{opacity:0}
 .hello .w{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:clamp(24px,2.8vw,56px);color:var(--accent);line-height:1}
 .hello .l{font-size:clamp(12px,1vw,20px);color:var(--soft)}
 </style>
@@ -364,7 +366,7 @@ header h1{font-size:clamp(22px,3vw,58px);font-weight:500}
       <div><h3 id="deititle"></h3><p id="deitext"></p></div>
       <img id="deipic" alt="">
     </div>
-    <div class="hello"><div class="w" id="hello"></div><div class="l" id="hellolang"></div></div>
+    <div class="hello" id="hellobox"><div class="w" id="hello"></div><div class="l" id="hellolang"></div></div>
   </section>
 
 </main>
@@ -472,6 +474,25 @@ async function loadLunch(){
   renderLunch(lunchData || LUNCH_UNAVAILABLE, DAYS[new Date().getDay()]);
 }
 
+// Rotate the "Hello" greeting every few minutes (all screens stay in step)
+let greetingIndex = -1;
+function renderGreeting(force){
+  const list = DEI.greetings || [];
+  if (!list.length) return;
+  const i = Math.floor(Date.now() / (CONFIG.greetingMinutes * 60 * 1000)) % list.length;
+  if (i === greetingIndex && !force) return;
+  greetingIndex = i;
+  const g = list[i], box = $("hellobox");
+  const show = () => {
+    $("hello").textContent = /[!?.]$/.test(g[0]) ? g[0] : g[0] + "!";
+    $("hellolang").textContent = g[1] ? "\"Hello\" in " + g[1] : "";
+    box.classList.remove("fade");
+  };
+  if (force) { show(); return; }
+  box.classList.add("fade");
+  setTimeout(show, 600);
+}
+
 function renderDaily(){
   applyDeiPost();
   const n = new Date();
@@ -514,10 +535,7 @@ function renderDaily(){
     dp.removeAttribute("src");
     dp.style.display = "none";
   }
-  const dayOfYear = Math.floor((n - new Date(n.getFullYear(),0,0)) / 864e5);
-  const g = DEI.greetings[dayOfYear % DEI.greetings.length];
-  $("hello").textContent = g[0] + "!";
-  $("hellolang").textContent = "\"Hello\" in " + g[1];
+  renderGreeting(true);
 }
 
 // Simple drawn icons
@@ -605,9 +623,17 @@ async function loadContent(){
     for (const [word, link] of Object.entries(c.foodPictures || {})) {
       if (/^https?:\/\//.test(link)) FOOD_PICTURES[word] = link;
     }
-    for (const [date, link] of Object.entries(c.holidayGifs || {})) {
+    // Holidays tab: the Sheet's name, fact and GIF win over the built-in list; new dates are added
+    for (const [date, s] of Object.entries(c.holidays || {})) {
+      const base = HOLIDAYS[date] || {};
+      const name = s.name || base.name, fact = s.fact || base.fact;
+      if (!name) continue;
+      HOLIDAYS[date] = { name, fact: fact || "", gif: /^https?:\/\//.test(s.gif || "") ? s.gif : "" };
+    }
+    for (const [date, link] of Object.entries(c.holidayGifs || {})) {   // older Sheet layout
       if (HOLIDAYS[date] && /^https?:\/\//.test(link)) HOLIDAYS[date].gif = link;
     }
+    if (Array.isArray(c.greetings) && c.greetings.length) DEI.greetings = c.greetings.filter(g => g[0]);
     renderDaily();
     if (lunchData) renderLunch(lunchData, DAYS[new Date().getDay()]);
   } catch (e) { /* keep what's already showing */ }
@@ -615,6 +641,7 @@ async function loadContent(){
 
 tick(); renderDaily(); loadWeather(); loadLunch(); loadContent();
 setInterval(loadContent, CONFIG.contentRefreshMinutes * 60 * 1000);
+setInterval(() => renderGreeting(false), 20 * 1000);
 setInterval(loadLunch, CONFIG.lunchRefreshMinutes * 60 * 1000);
 setInterval(tick, 1000 * 15);
 setInterval(loadWeather, CONFIG.weatherRefreshMinutes * 60 * 1000);
