@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Board</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script>
+/* =====================================================================
+   EDIT THIS SECTION — everything you'll change week to week lives here
+   ===================================================================== */
+const CONFIG = {
+  schoolName: "McDonogh Lower School",
+  // Nutrislice lunch feed (pulls the week's menu automatically)
+  nutrislice: { district: "mcdonogh", school: "mcdonogh-school", menu: "lower-school" },
+  // Paste your Google Apps Script web app link here (see setup steps) so the board can read the menu
+  // The same Google Apps Script also passes the "Daily Board Content" Google Sheet
+  // (DEI Corner, food pictures, holiday GIFs) to the board.
+  contentRefreshMinutes: 10,
+  lunchProxyUrl: "https://script.google.com/macros/s/AKfycbzCZ27xBel4Xlm8iPHLWU0q6MHsdVlaSgFVfMt4cZqzFOaNIXv8kIYzZ_oYHqABLVGEXQ/exec",
+  lunchRefreshMinutes: 60,
+  // Your school's location. Find it by right-clicking your school in Google Maps.
+  latitude: 39.40,      // Owings Mills, MD
+  longitude: -76.78,
+  weatherRefreshMinutes: 5,
+  // Which temperature the Outdoor Ready policy uses: "actual" or "feelsLike"
+  outdoorReadyUses: "feelsLike"
+};
+
+// "Outdoor Ready" standard. Each line applies up to and including "upTo" degrees F
+// (temperatures are rounded to the nearest degree first).
+const OUTDOOR_READY = [
+  { upTo: 20,       text: "No outdoor recess", noRecess: true },
+  { upTo: 25,       text: "Winter coat, gloves, and hat required" },
+  { upTo: 35,       text: "Coat OR 2 sweatshirts" },
+  { upTo: 45,       text: "Sweatshirt" },
+  { upTo: 50,       text: "Long-sleeve shirt" },
+  { upTo: Infinity, text: "", hidden: true }   // above 50°: bar is hidden
+];
+
+// Shown if the Nutrislice menu can't be reached
+// Food pictures in the lunch box. The board draws a simple picture for common foods
+// (pizza, chicken, pasta, tacos, burgers, sandwiches, rice, soup, fish).
+// To use your own picture or GIF instead, add a word from the dish name and a file
+// saved next to this page (or a direct link):
+//   "pizza": "pizza.gif",
+//   "quesadilla": "https://media.giphy.com/media/.../giphy.gif",
+const SHOW_FOOD_PICTURES = true;
+const FOOD_PICTURES = {
+};
+
+const LUNCH_UNAVAILABLE = { "Lunch": { main: "Menu unavailable right now", sides: "See mcdonogh.nutrislice.com", pic: false } };
+
+// Daily holidays. Key = "MM-DD". You choose which holiday shows each day.
+// Optional: add  gif: "cotton-candy.gif"  (a file saved in the same folder as this page)
+//           or   gif: "https://media.giphy.com/media/.../giphy.gif"  (a direct link to a GIF)
+const HOLIDAYS = {
+  "12-07": { name: "National Cotton Candy Day", fact: "Cotton candy was co-invented in 1897 by a dentist, William Morrison, and a candy maker, John C. Wharton. They sold it as \"Fairy Floss\" at the 1904 World's Fair.", gif: "" },
+  "12-08": { name: "National Brownie Day", fact: "The brownie is usually traced to Chicago's Palmer House Hotel, whose kitchen made them for the 1893 World's Fair.", gif: "" },
+  "12-09": { name: "National Pastry Day", fact: "Puff pastry has hundreds of super-thin layers of dough and butter. In the oven, steam pushes the layers apart and makes it puff up!", gif: "" },
+  "12-10": { name: "Dewey Decimal System Day", fact: "Melvil Dewey was born on this day in 1851. In his library system, books about turtles and tortoises (like Earl!) live at 597.92.", gif: "" },
+  "12-11": { name: "International Mountain Day", fact: "Mountains cover about a quarter of Earth's land, and Mount Everest is still growing a few millimeters taller each year.", gif: "" },
+  "12-12": { name: "National Gingerbread House Day", fact: "Gingerbread houses became popular in Germany in the 1800s, after the fairy tale Hansel and Gretel told of a house made of treats.", gif: "" },
+  "12-13": { name: "National Cocoa Day", fact: "Long ago, the Aztecs thought cocoa beans were so valuable that they used them as money!", gif: "" },
+  "12-14": { name: "Monkey Day", fact: "Howler monkeys are some of the loudest animals on land. Their calls can be heard miles away through the rainforest.", gif: "" },
+  "12-15": { name: "National Cupcake Day", fact: "One of the first cupcake recipes was printed in an American cookbook in 1796. It was a \"light cake to bake in small cups.\"", gif: "" },
+  "12-16": { name: "National Chocolate-Covered Anything Day", fact: "White chocolate isn't really chocolate! It has cocoa butter, but none of the brown cocoa solids that give chocolate its color.", gif: "" },
+  "12-17": { name: "Wright Brothers Day", fact: "On this day in 1903, Orville Wright made the first airplane flight. It lasted only 12 seconds and went 120 feet — shorter than a basketball court is long!", gif: "" },
+  "12-18": { name: "National Bake Cookies Day", fact: "The word \"cookie\" comes from the Dutch word \"koekje,\" which means \"little cake.\"", gif: "" },
+  "12-19": { name: "Look for an Evergreen Day", fact: "Pine needles have a waxy coating that keeps water inside, which helps evergreen trees stay green all winter long.", gif: "" },
+  "12-20": { name: "National Games Day", fact: "One of the oldest board games ever found is Senet, played in ancient Egypt about 5,000 years ago.", gif: "" },
+  "12-21": { name: "Crossword Puzzle Day", fact: "The first crossword puzzle was printed in a newspaper on December 21, 1913 — and it was shaped like a diamond!", gif: "" },
+  "12-26": { name: "National Candy Cane Day", fact: "The first candy canes were plain white. The red stripes were added around the early 1900s.", gif: "" },
+  "12-27": { name: "National Fruitcake Day", fact: "Fruitcake can last a very long time. One family in Michigan kept a fruitcake baked in 1878 for more than 100 years!", gif: "" },
+  "12-28": { name: "National Card Playing Day", fact: "A regular deck has 52 cards — the same as the number of weeks in a year.", gif: "" },
+  "12-31": { name: "New Year's Eve", fact: "In Spain, people eat 12 grapes at midnight — one for each chime of the clock — for good luck in the new year.", gif: "" },
+  "01-01": { name: "New Year's Day", fact: "People have been making New Year's promises for about 4,000 years, starting with the ancient Babylonians.", gif: "" },
+  "01-02": { name: "National Science Fiction Day", fact: "Today is the birthday of Isaac Asimov, who wrote or edited more than 500 books, many about robots and space!", gif: "" },
+  "01-03": { name: "Festival of Sleep Day", fact: "Koalas are champion sleepers. They can snooze up to 20 hours a day!", gif: "" },
+  "01-04": { name: "National Spaghetti Day", fact: "In Italian, \"spaghetti\" means \"little strings.\"", gif: "" },
+  "01-05": { name: "National Bird Day", fact: "Hummingbirds are the only birds that can fly backward!", gif: "" },
+  "01-06": { name: "National Bean Day", fact: "Scientist Gregor Mendel discovered how living things pass traits to their babies by growing thousands of pea plants — beans' close cousins.", gif: "" },
+  "01-07": { name: "Old Rock Day", fact: "Some of the oldest rocks on Earth, found in Canada, are about 4 billion years old!", gif: "" },
+  "01-08": { name: "Bubble Bath Day", fact: "Bubbles are round because a sphere holds the most air with the least amount of soapy skin.", gif: "" },
+  "01-09": { name: "National Static Electricity Day", fact: "You get more static shocks in winter because the air is dry, so electric charges build up on you instead of floating away.", gif: "" },
+  "01-10": { name: "Houseplant Appreciation Day", fact: "Plants take in the carbon dioxide we breathe out and give off the oxygen we breathe in. Great teammates!", gif: "" },
+  "01-11": { name: "National Milk Day", fact: "A dairy cow can make more than 6 gallons of milk in a single day!", gif: "" },
+  "01-12": { name: "National Hot Tea Day", fact: "After water, tea is the most popular drink in the whole world.", gif: "" },
+  "01-13": { name: "National Rubber Ducky Day", fact: "In 1992, a ship lost thousands of rubber ducks and bath toys in the Pacific Ocean. Scientists tracked where they floated to learn about ocean currents!", gif: "" },
+  "01-14": { name: "National Dress Up Your Pet Day", fact: "A tortoise like Earl can never take off its shell. The shell is part of its skeleton, connected to its backbone and ribs!", gif: "" },
+  "01-15": { name: "National Hat Day", fact: "It's said that a chef's tall white hat once had 100 folds — one for each way to cook an egg!", gif: "" },
+  "01-16": { name: "National Nothing Day", fact: "The idea of zero as a number was developed in ancient India. Imagine math with nothing for \"nothing\"!", gif: "" },
+  "01-17": { name: "Kid Inventors' Day", fact: "The Popsicle was invented in 1905 by 11-year-old Frank Epperson, who left a cup of soda with a stirring stick outside on a cold night.", gif: "" },
+  "01-18": { name: "Winnie the Pooh Day", fact: "Winnie the Pooh was named after Winnipeg, a real black bear at the London Zoo that young Christopher Robin Milne loved to visit.", gif: "" },
+  "01-19": { name: "National Popcorn Day", fact: "Popcorn pops because a tiny drop of water inside each kernel turns to steam and bursts the kernel open!", gif: "" },
+  "01-20": { name: "Penguin Awareness Day", fact: "Emperor penguin dads keep their egg warm on top of their feet for about two months in the freezing cold.", gif: "" },
+  "01-21": { name: "Squirrel Appreciation Day", fact: "Squirrels bury lots of nuts and forget where some of them are. Those forgotten nuts can grow into new trees!", gif: "" },
+  "01-22": { name: "National Hot Sauce Day", fact: "Peppers are spicy because of something called capsaicin. Birds can't feel the burn, so they happily eat peppers and spread the seeds.", gif: "" },
+  "01-23": { name: "National Pie Day", fact: "Hundreds of years ago in England, pie crusts were called \"coffins\"!", gif: "" },
+  "01-24": { name: "National Compliment Day", fact: "Try giving three people a kind compliment today. Kind words are free and they make everyone's day brighter!", gif: "" },
+  "01-25": { name: "Opposite Day", fact: "Today is NOT Opposite Day. (Or is it?)", gif: "" },
+  "01-27": { name: "National Chocolate Cake Day", fact: "For thousands of years, chocolate was only a drink. The first chocolate bar wasn't made until 1847!", gif: "" },
+  "01-28": { name: "National LEGO Day", fact: "LEGO comes from the Danish words \"leg godt,\" which mean \"play well.\"", gif: "" },
+  "01-29": { name: "National Puzzle Day", fact: "The first jigsaw puzzles were made in the 1760s — they were maps glued to wood and cut into pieces to teach geography.", gif: "" },
+  "01-30": { name: "National Croissant Day", fact: "The croissant is famous in France, but it grew out of an older Austrian crescent-shaped roll called the kipferl.", gif: "" },
+  "01-31": { name: "Backward Day", fact: "Can you write your name backward? Artist and inventor Leonardo da Vinci wrote many of his notes in mirror writing!", gif: "" },
+  "02-01": { name: "National Dark Chocolate Day", fact: "It takes about 400 cocoa beans to make one pound of chocolate.", gif: "" },
+  "02-02": { name: "Groundhog Day", fact: "The first official Groundhog Day was held in Punxsutawney, Pennsylvania, in 1887. If the groundhog sees his shadow, legend says six more weeks of winter!", gif: "" },
+  "02-03": { name: "National Carrot Cake Day", fact: "Long ago, carrots were mostly purple and yellow. Orange carrots became popular in the Netherlands in the 1600s.", gif: "" },
+  "02-04": { name: "Thank a Mail Carrier Day", fact: "U.S. mail carriers deliver to more than 160 million addresses — rain, snow, or shine!", gif: "" },
+  "02-05": { name: "National Weatherperson's Day", fact: "In 1784, John Jeffries measured the weather from a hot-air balloon high above London.", gif: "" },
+  "02-06": { name: "National Frozen Yogurt Day", fact: "Yogurt is full of tiny living bacteria — the good kind that helps your stomach stay healthy!", gif: "" },
+  "02-07": { name: "Send a Card to a Friend Day", fact: "Make a card for a friend today! A handmade card is a gift that can be kept for years.", gif: "" },
+  "02-08": { name: "Kite Flying Day", fact: "Kites were invented in China more than 2,000 years ago.", gif: "" },
+  "02-09": { name: "National Pizza Day", fact: "Pizza Margherita's red tomato, white cheese, and green basil match the colors of the Italian flag.", gif: "" },
+  "02-10": { name: "National Umbrella Day", fact: "The first umbrellas were made for shade from the sun! \"Umbra\" means \"shadow\" in Latin.", gif: "" },
+  "02-11": { name: "National Inventors' Day", fact: "Thomas Edison, born on this day, earned more than 1,000 patents for his inventions.", gif: "" },
+  "02-12": { name: "Darwin Day", fact: "Scientist Charles Darwin, born on this day, studied giant tortoises on the Galápagos Islands. Each island's tortoises had differently shaped shells!", gif: "" },
+  "02-13": { name: "World Radio Day", fact: "Radio waves travel at the speed of light — fast enough to go around Earth more than 7 times in one second!", gif: "" },
+  "02-14": { name: "National Ferris Wheel Day", fact: "The first Ferris wheel was built for the 1893 World's Fair in Chicago. It was 264 feet tall and each car could hold 60 people!", gif: "" },
+  "02-16": { name: "National Almond Day", fact: "Almonds are seeds of a fruit that's related to peaches and cherries.", gif: "" },
+  "02-17": { name: "Random Acts of Kindness Day", fact: "Hold a door, share a smile, or help a classmate. Can you do one surprise kind act today?", gif: "" },
+  "02-18": { name: "Pluto Day", fact: "Pluto was discovered on this day in 1930. Its name was suggested by Venetia Burney, an 11-year-old girl in England!", gif: "" },
+  "02-19": { name: "National Chocolate Mint Day", fact: "Mint feels cool in your mouth because menthol tricks your mouth's cold sensors — even though nothing is cold!", gif: "" },
+  "02-20": { name: "Love Your Pet Day", fact: "Tortoises like Earl can live for decades. Some tortoises have lived to be more than 100 years old!", gif: "" },
+  "02-21": { name: "International Mother Language Day", fact: "About 7,000 languages are spoken around the world. How many languages are spoken by people in your class?", gif: "" },
+  "02-22": { name: "National Sweet Potato Day", fact: "Sweet potatoes aren't closely related to regular potatoes. They're cousins of the morning glory flower!", gif: "" },
+  "02-23": { name: "National Banana Bread Day", fact: "Scientists say a banana is a berry, but a strawberry is not!", gif: "" },
+  "02-24": { name: "National Tortilla Chip Day", fact: "Tortilla chips became popular in Los Angeles in the 1940s, when Rebecca Webb Carranza fried leftover tortilla pieces instead of throwing them away.", gif: "" },
+  "02-25": { name: "National Clam Chowder Day", fact: "New England clam chowder is creamy and white, but Manhattan clam chowder is red — it's made with tomatoes!", gif: "" },
+  "02-26": { name: "Tell a Fairy Tale Day", fact: "Cinderella-like stories are told all over the world. One of the oldest, from China, is about a girl named Ye Xian.", gif: "" },
+  "02-27": { name: "International Polar Bear Day", fact: "Polar bear fur isn't really white — each hair is see-through! And under all that fur, their skin is black.", gif: "" },
+  "02-28": { name: "National Tooth Fairy Day", fact: "In Spain and many Latin American countries, a little mouse named Ratón Pérez collects lost teeth!", gif: "" },
+  "03-01": { name: "National Pig Day", fact: "Pigs can't sweat much, so they roll in mud to stay cool.", gif: "" },
+  "03-02": { name: "Read Across America Day", fact: "Green Eggs and Ham uses only 50 different words! Its author wrote it on a bet.", gif: "" },
+  "03-03": { name: "World Wildlife Day", fact: "Scientists think there may be millions of kinds of animals and plants on Earth that haven't been discovered yet!", gif: "" },
+  "03-04": { name: "National Grammar Day", fact: "\"The quick brown fox jumps over the lazy dog\" uses every letter of the alphabet. Can you make your own?", gif: "" },
+  "03-06": { name: "National Oreo Cookie Day", fact: "Oreo cookies were first sold in 1912 in New York City.", gif: "" },
+  "03-07": { name: "National Cereal Day", fact: "Corn flakes were invented by the Kellogg brothers in the 1890s.", gif: "" },
+  "03-08": { name: "International Women's Day", fact: "Mathematician Katherine Johnson did calculations that helped send astronauts into space and to the Moon.", gif: "" },
+  "03-09": { name: "National Meatball Day", fact: "In Sweden, meatballs are often served with sweet lingonberry jam!", gif: "" },
+  "03-10": { name: "National Pack Your Lunch Day", fact: "Lunchboxes have been around for more than 100 years. What's your favorite thing to find in yours?", gif: "" },
+  "03-11": { name: "Johnny Appleseed Day", fact: "Johnny Appleseed was a real person named John Chapman. He planted apple tree nurseries across Ohio and Indiana in the 1800s.", gif: "" },
+  "03-12": { name: "Plant a Flower Day", fact: "Young sunflowers turn their heads to follow the sun across the sky during the day!", gif: "" },
+  "03-13": { name: "Earmuff Day", fact: "Earmuffs were invented in 1873 by Chester Greenwood, a 15-year-old from Maine whose ears got cold while ice skating.", gif: "" },
+  "03-14": { name: "Pi Day", fact: "Pi (3.14...) is the number you get when you divide any circle's distance around by its distance across. Its digits go on forever!", gif: "" },
+  "03-16": { name: "National Panda Day", fact: "Giant pandas spend about 12 hours a day eating bamboo!", gif: "" },
+  "03-17": { name: "St. Patrick's Day", fact: "Every year, the city of Chicago dyes its river bright green!", gif: "" },
+  "03-19": { name: "National Let's Laugh Day", fact: "Laughing is contagious — when you hear someone laugh, your brain gets ready to laugh too!", gif: "" },
+  "03-20": { name: "First Day of Spring", fact: "Around the spring equinox, day and night are almost exactly the same length all over the world.", gif: "" },
+  "03-21": { name: "World Poetry Day", fact: "Poems don't have to rhyme! Try writing a short poem about something you see out the window.", gif: "" },
+  "03-22": { name: "World Water Day", fact: "Water covers about 71% of Earth, but only about 1% of it is fresh water we can easily use.", gif: "" },
+  "03-23": { name: "National Puppy Day", fact: "Puppies are born with their eyes closed. They open them when they're about two weeks old.", gif: "" },
+  "03-25": { name: "National Waffle Day", fact: "Waffles are a famous street snack in Belgium, often sold warm with powdered sugar on top.", gif: "" },
+  "03-26": { name: "Make Up Your Own Holiday Day", fact: "If you could invent a holiday, what would it be? Share your idea with a friend!", gif: "" },
+  "03-27": { name: "World Theatre Day", fact: "In ancient Greece, people watched plays in giant outdoor theaters that could hold thousands of people.", gif: "" },
+  "03-28": { name: "Something on a Stick Day", fact: "Corn dogs, popsicles, kebabs, caramel apples... what's your favorite food on a stick?", gif: "" },
+  "03-30": { name: "National Pencil Day", fact: "One pencil has enough graphite to draw a line about 35 miles long!", gif: "" },
+  "03-31": { name: "National Crayon Day", fact: "The first box of Crayola crayons came out in 1903. It had 8 colors and cost a nickel.", gif: "" },
+  "04-01": { name: "April Fools' Day", fact: "In France, kids try to sneakily tape paper fish to people's backs and shout \"Poisson d'avril!\" — \"April fish!\"", gif: "" },
+  "04-02": { name: "International Children's Book Day", fact: "This day celebrates the birthday of Hans Christian Andersen, who wrote \"The Ugly Duckling.\"", gif: "" },
+  "04-03": { name: "Find a Rainbow Day", fact: "You can only see a rainbow when the sun is behind you and rain or mist is in front of you.", gif: "" },
+  "04-04": { name: "School Librarian Day", fact: "Thank a librarian today! They can help you find a book about almost anything — even tortoises.", gif: "" },
+  "04-05": { name: "Read a Road Map Day", fact: "Before phones had maps, travelers used big folding paper maps to find their way.", gif: "" },
+  "04-06": { name: "International Day of Sport", fact: "The first modern Olympic Games began on April 6, 1896, in Athens, Greece.", gif: "" },
+  "04-07": { name: "World Health Day", fact: "Your heart beats about 100,000 times every day!", gif: "" },
+  "04-08": { name: "Zoo Lovers Day", fact: "The first zoo in the United States, the Philadelphia Zoo, opened in 1874.", gif: "" },
+  "04-09": { name: "National Unicorn Day", fact: "The unicorn is the national animal of Scotland!", gif: "" },
+  "04-10": { name: "National Siblings Day", fact: "Brothers, sisters, cousins, and friends who feel like family — today is for them!", gif: "" },
+  "04-11": { name: "National Pet Day", fact: "A tortoise's shell is made of about 60 bones fused together.", gif: "" },
+  "04-12": { name: "International Day of Human Space Flight", fact: "On April 12, 1961, Yuri Gagarin became the first person in space. His trip around Earth took 108 minutes.", gif: "" },
+  "04-13": { name: "National Scrabble Day", fact: "In Scrabble, the letters Q and Z are worth the most points: 10 each!", gif: "" },
+  "04-14": { name: "Look Up at the Sky Day", fact: "The sky looks blue because air scatters blue sunlight more than any other color.", gif: "" },
+  "04-15": { name: "Jackie Robinson Day", fact: "In 1947, Jackie Robinson became the first Black player in modern Major League Baseball. Today, every player wears his number, 42.", gif: "" },
+  "04-16": { name: "National Wear Your Pajamas to Work Day", fact: "Pajamas get their name from a Hindi word for loose pants.", gif: "" },
+  "04-17": { name: "National Haiku Poetry Day", fact: "A haiku is a short poem with 3 lines: 5 syllables, then 7, then 5. Can you write one?", gif: "" },
+  "04-18": { name: "National Animal Crackers Day", fact: "Barnum's Animals boxes have a string on top so they could be hung on Christmas trees!", gif: "" },
+  "04-19": { name: "National Garlic Day", fact: "Garlic is closely related to onions, leeks, and chives.", gif: "" },
+  "04-21": { name: "Kindergarten Day", fact: "\"Kindergarten\" is a German word that means \"children's garden.\"", gif: "" },
+  "04-22": { name: "Earth Day", fact: "The first Earth Day was held in 1970. Now people all over the world celebrate it.", gif: "" },
+  "04-23": { name: "World Book Day", fact: "William Shakespeare is credited with being the first to write down hundreds of English words, like \"bedroom\" and \"eyeball.\"", gif: "" },
+  "04-24": { name: "National Pigs in a Blanket Day", fact: "In England, \"pigs in blankets\" are little sausages wrapped in bacon!", gif: "" },
+  "04-25": { name: "World Penguin Day", fact: "Penguins can't fly through the air, but some can \"fly\" through water at more than 20 miles per hour!", gif: "" },
+  "04-26": { name: "National Pretzel Day", fact: "Legend says pretzels were first twisted to look like arms crossed in prayer.", gif: "" },
+  "04-27": { name: "Morse Code Day", fact: "In Morse code, the distress signal SOS is three dots, three dashes, three dots: ... --- ...", gif: "" },
+  "04-28": { name: "National Superhero Day", fact: "If you could have one superpower, what would it be — and how would you use it to help others?", gif: "" },
+  "04-29": { name: "International Dance Day", fact: "Honeybees \"dance\" to tell other bees where to find flowers!", gif: "" },
+  "04-30": { name: "National Honesty Day", fact: "Telling the truth takes courage. Today, be someone others can count on!", gif: "" },
+  "05-01": { name: "May Day", fact: "In many places, people celebrate the first day of May by giving baskets of flowers to friends and neighbors.", gif: "" },
+  "05-02": { name: "National Truffle Day", fact: "Chocolate truffles are named after a kind of mushroom that grows underground and looks like them!", gif: "" },
+  "05-04": { name: "International Firefighters' Day", fact: "Dalmatian dogs used to run ahead of horse-drawn fire wagons to clear the way.", gif: "" },
+  "05-05": { name: "Cinco de Mayo", fact: "Cinco de Mayo celebrates Mexico's victory at the Battle of Puebla in 1862. Mexico's Independence Day is actually September 16!", gif: "" },
+  "05-06": { name: "No Homework Day", fact: "Today's homework: have fun! (Check with your teacher first.)", gif: "" },
+  "05-08": { name: "No Socks Day", fact: "Your feet have about 250,000 sweat glands. Give them some air today!", gif: "" },
+  "05-09": { name: "Lost Sock Memorial Day", fact: "Where do all the missing socks go? Nobody knows... it's one of life's great mysteries!", gif: "" },
+  "05-10": { name: "Clean Up Your Room Day", fact: "Can you clean up your room in under 10 minutes? Ready, set, go!", gif: "" },
+  "05-12": { name: "Limerick Day", fact: "Limericks are silly five-line poems. This day honors Edward Lear, who made them famous.", gif: "" },
+  "05-13": { name: "Frog Jumping Day", fact: "Some frogs can jump more than 20 times their own body length!", gif: "" },
+  "05-14": { name: "Dance Like a Chicken Day", fact: "Birds are living dinosaurs — chickens are distant cousins of T. rex!", gif: "" },
+  "05-15": { name: "National Chocolate Chip Day", fact: "Chocolate chip cookies were invented in the 1930s by Ruth Wakefield at the Toll House Inn in Massachusetts.", gif: "" },
+  "05-16": { name: "Love a Tree Day", fact: "A big tree can drink about 100 gallons of water from the ground in a single day!", gif: "" },
+  "05-18": { name: "International Museum Day", fact: "The Smithsonian in Washington, D.C., is the world's largest museum group, with 21 museums and a zoo.", gif: "" },
+  "05-20": { name: "World Bee Day", fact: "Honeybees do a \"waggle dance\" to tell other bees where the best flowers are!", gif: "" },
+  "05-21": { name: "World Day for Cultural Diversity", fact: "Every culture has its own music, food, stories, and games. What's a tradition from your family?", gif: "" },
+  "05-22": { name: "International Day for Biological Diversity", fact: "A single handful of healthy soil can hold billions of tiny living things!", gif: "" },
+  "05-23": { name: "World Turtle Day", fact: "Turtles and tortoises have been around for more than 200 million years — since the time of the early dinosaurs! Say hi to Earl today!", gif: "" },
+  "05-24": { name: "National Scavenger Hunt Day", fact: "Can you find something round, something rough, and something green before lunch?", gif: "" },
+  "05-25": { name: "National Tap Dance Day", fact: "This day honors the birthday of Bill \"Bojangles\" Robinson, one of the most famous tap dancers ever.", gif: "" },
+  "05-26": { name: "Sally Ride Day", fact: "Sally Ride, born on this day, became the first American woman in space in 1983.", gif: "" },
+  "05-27": { name: "Sunscreen Day", fact: "You can still get a sunburn on a cloudy day! Most of the sun's rays go right through clouds.", gif: "" },
+  "05-28": { name: "National Hamburger Day", fact: "Americans eat billions of hamburgers every year!", gif: "" },
+  "05-29": { name: "Learn About Composting Day", fact: "Worms are composting champions — they turn old food scraps into rich soil for plants.", gif: "" },
+  "06-01": { name: "Say Something Nice Day", fact: "Kind words can make someone's whole day. Who can you say something nice to?", gif: "" },
+  "06-02": { name: "National Rocky Road Day", fact: "Rocky Road ice cream was created in 1929 in California, with chocolate, nuts, and marshmallows.", gif: "" },
+  "06-03": { name: "World Bicycle Day", fact: "Bicycles have been around for more than 200 years. The very first ones had no pedals — riders pushed with their feet!", gif: "" },
+  "06-04": { name: "Hug Your Cat Day", fact: "Cats spend about two-thirds of their lives sleeping!", gif: "" },
+  "06-05": { name: "World Environment Day", fact: "Turning off the water while you brush your teeth can save gallons of water every day.", gif: "" },
+  "06-06": { name: "National Yo-Yo Day", fact: "In 1985, astronauts brought a yo-yo into space to see how it works without gravity!", gif: "" },
+  "06-07": { name: "National Chocolate Ice Cream Day", fact: "Ice cream has air whipped into it while it freezes. Without that air, it would freeze into a hard, icy block!", gif: "" },
+  "06-08": { name: "World Oceans Day", fact: "More than 80% of the ocean has never been explored by people!", gif: "" },
+  "06-10": { name: "National Ballpoint Pen Day", fact: "The ballpoint pen was invented by László Bíró. In many countries, people still call a pen a \"biro.\"", gif: "" },
+  "06-11": { name: "National Corn on the Cob Day", fact: "An ear of corn almost always has an even number of rows — usually 16!", gif: "" },
+  "06-12": { name: "National Red Rose Day", fact: "Roses are relatives of apples, pears, and cherries!", gif: "" },
+  "06-14": { name: "Flag Day", fact: "The U.S. flag has 13 stripes for the original 13 colonies and 50 stars for the 50 states.", gif: "" },
+};
+
+// DEI Corner. "spotlight" is the feature you write; greetings rotate daily.
+const DEI = {
+  heading: "DEI Corner",
+  picture: "",
+  title: "Celebrating our community",
+  spotlight: "This week we're learning how families around our school celebrate winter — share a tradition from your home with your class!",
+  greetings: [
+    ["Hola", "Spanish"], ["Bonjour", "French"], ["Jambo", "Swahili"], ["Namaste", "Hindi"],
+    ["Ni hao", "Mandarin"], ["Shalom", "Hebrew"], ["Salaam", "Arabic"], ["Konnichiwa", "Japanese"],
+    ["Annyeong", "Korean"], ["Olá", "Portuguese"], ["Ciao", "Italian"], ["Hallo", "German"],
+    ["Sawubona", "Zulu"], ["Aloha", "Hawaiian"], ["Xin chào", "Vietnamese"], ["Kamusta", "Tagalog"]
+  ]
+};
+/* ===================================================================== */
+</script>
+<style>
+/* VOICE: bright, friendly, readable from across a hallway
+   IDEA: a school hallway bulletin board — four pinned panels
+   PICTURE: the big live temperature is the hero
+   COLOUR+TYPE: warm orange #e87324 accent on deep navy-free charcoal/white; Gotham → Montserrat
+   LAYOUT: 16:9 TV grid — weather tall on left, lunch across top right, holiday + DEI below */
+:root{--page:#000;--accent:#e87324;--ink:#1d1d1f;--soft:#6b6b70;--bg:#f4efe9;--card:#fff;--line:#e7ded3}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--page);color:var(--ink);font-family:"Gotham Narrow Book","Gotham Narrow","Gotham Book","Montserrat",system-ui,sans-serif;font-weight:400;overflow:hidden}
+h1,h2,h3{font-family:"Gotham Medium","Gotham","Montserrat",system-ui,sans-serif;font-weight:500;margin:0;line-height:1.05}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.wrap{height:100vh;display:grid;grid-template-rows:auto 1fr;gap:1.6vh;padding:2.2vh 2vw}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+header{display:flex;align-items:center;justify-content:space-between;background:var(--accent);color:#fff;border-radius:18px;padding:1.6vh 2vw}
+header h1{font-size:clamp(22px,3vw,58px);font-weight:500}
+.brand{display:flex;align-items:center;gap:1.2vw}
+#logo{height:clamp(44px,8vh,100px);width:auto;display:block;background:#fff;border-radius:12px;padding:6px}
+.clock{text-align:right}
+.clock .t{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:clamp(22px,3.2vw,62px);line-height:1}
+.clock .d{font-size:clamp(13px,1.3vw,26px);opacity:.95}
+</style>
+<header>
+  <div class="brand"><img id="logo" alt="McDonogh logo" src="data:image/png;base64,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"><h1 id="school"></h1></div>
+  <div class="clock"><div class="t" id="time"></div><div class="d" id="date"></div></div>
+</header>
+
+<style>
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:1.6vh 1.4vw;min-height:0}
+.card{background:var(--card);border-radius:18px;padding:2.2vh 1.6vw;border:2px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.card h2{font-size:clamp(16px,1.7vw,34px);color:var(--accent);margin-bottom:1.2vh}
+.card p{margin:0;font-size:clamp(14px,1.5vw,30px);line-height:1.4}
+.card h3{font-size:clamp(20px,2.4vw,46px);margin-bottom:1.2vh}
+@media(max-width:800px){body{overflow:auto}.wrap{height:auto}.grid{grid-template-columns:1fr;grid-template-rows:none}.wbody{grid-template-columns:1fr}}
+</style>
+<main class="grid">
+
+<style>
+.wbody{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1.6vw;align-items:center;flex:1;min-height:0}
+.now{display:flex;flex-direction:column;align-items:flex-start;gap:.4vh}
+.trow{display:flex;align-items:center;gap:.8vw}
+.trow svg{width:clamp(44px,min(4.5vw,8vh),96px);height:auto;flex:none;display:block}
+.temp{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:clamp(48px,min(6vw,10vh),130px);line-height:.9}
+.cond{font-size:clamp(16px,1.7vw,34px);font-weight:500}
+.feels{font-size:clamp(14px,1.3vw,26px);color:var(--soft)}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:1vh .8vw}
+.stat{background:var(--bg);border-radius:14px;padding:1vh .9vw}
+.stat.wide{grid-column:1 / -1}
+.stat .k{font-size:clamp(12px,1vw,20px);color:var(--soft)}
+.stat .v{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:clamp(18px,min(1.9vw,3.4vh),38px);white-space:nowrap}
+.ready{margin-top:1vh;border-radius:14px;padding:1vh 1.1vw;background:var(--ink);color:#fff;display:flex;align-items:baseline;gap:1vw;flex-wrap:wrap}
+.ready .k{font-size:clamp(12px,1vw,20px);font-weight:500;color:var(--accent);white-space:nowrap}
+.ready .v{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:clamp(18px,min(1.8vw,3.2vh),36px);line-height:1.1}
+.ready.stop{background:#c62828}.ready.stop .k{color:#fff}
+.alert{margin-top:.8vh;background:var(--accent);color:#fff;border-radius:12px;padding:.7vh 1vw;font-weight:500;font-size:clamp(12px,min(1vw,1.8vh),20px);display:none}
+.whead{display:flex;justify-content:space-between;align-items:baseline;gap:1vw}
+</style>
+<section class="card weather">
+  <h2>Weather right now</h2>
+  <div class="wbody">
+  <div class="now">
+    <div class="trow"><div id="wicon"></div><div class="temp" id="temp">--°</div></div>
+    <div class="cond" id="cond">Loading…</div>
+    <div class="feels" id="feels"></div>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="k">Today's high / low</div><div class="v" id="hilo">--</div></div>
+    <div class="stat"><div class="k">Wind</div><div class="v" id="wind">--</div></div>
+    <div class="stat wide"><div class="k">Chance of precipitation today</div><div class="v" id="precip">--</div></div>
+  </div>
+  </div>
+  <div class="ready" id="ready" style="display:none"><div class="k">Outdoor Ready</div><div class="v" id="readytext">--</div></div>
+  <div class="alert" id="alert"></div>
+</section>
+
+<style>
+.days{display:grid;grid-template-rows:repeat(5,minmax(0,1fr));gap:.7vh;flex:1;min-height:0}
+.day{background:var(--bg);border-radius:12px;padding:0 1vw;display:grid;grid-template-columns:clamp(100px,8.5vw,180px) auto minmax(0,1fr);grid-template-rows:auto auto;align-content:center;column-gap:1vw}
+.day .pic{grid-row:1 / span 2;grid-column:2;align-self:center;width:clamp(34px,min(3vw,4.8vh),60px);height:clamp(34px,min(3vw,4.8vh),60px);object-fit:cover;border-radius:10px;background:#fff;display:block}
+.day .m,.day .s{grid-column:3}
+.day .n{grid-row:1 / span 2;align-self:center;font-weight:500;font-size:clamp(13px,1.15vw,24px);color:var(--soft)}
+.day .m{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:clamp(14px,1.2vw,25px);line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.day .s{font-size:clamp(11px,.9vw,18px);color:var(--soft);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.day.today{background:var(--accent);color:#fff}
+.day.today .n,.day.today .s{color:#fff}
+</style>
+<section class="card">
+  <h2>Lunch this week</h2>
+  <div class="days" id="lunch"></div>
+</section>
+
+<style>
+.hbody{display:flex;gap:1.4vw;flex:1;min-height:0;align-items:flex-start;padding-bottom:1vh}
+.hbody>div{flex:1 1 0}
+.hbody.has p{font-size:clamp(13px,1.25vw,25px)}
+.hbody.has h3{font-size:clamp(18px,2vw,40px)}
+#deipic{display:none;flex:0 1 38%;max-height:100%;max-width:38%;object-fit:contain;border-radius:14px;align-self:center}
+#hgif{display:none;flex:0 1 42%;max-height:100%;max-width:42%;object-fit:contain;border-radius:14px;align-self:center}
+.next{margin-top:auto;padding-top:1.2vh;border-top:2px dashed var(--line);font-size:clamp(13px,1.2vw,24px)}
+.next .k{color:var(--soft)}
+.next .v{font-weight:500;color:var(--accent)}
+.hello{margin-top:auto;padding-top:1.2vh;border-top:2px dashed var(--line)}
+.hello .w{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:clamp(24px,2.8vw,56px);color:var(--accent);line-height:1}
+.hello .l{font-size:clamp(12px,1vw,20px);color:var(--soft)}
+</style>
+  <section class="card">
+    <h2>Today is...</h2>
+    <div class="hbody">
+      <div><h3 id="hname"></h3><p id="hfact"></p></div>
+      <img id="hgif" alt="">
+    </div>
+    <div class="next" id="next"><span class="k" id="nextlabel">Tomorrow is</span> <span class="v" id="nextname"></span></div>
+  </section>
+  <section class="card">
+    <h2 id="deihead">DEI Corner</h2>
+    <div class="hbody" id="deibody">
+      <div><h3 id="deititle"></h3><p id="deitext"></p></div>
+      <img id="deipic" alt="">
+    </div>
+    <div class="hello"><div class="w" id="hello"></div><div class="l" id="hellolang"></div></div>
+  </section>
+
+</main>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const DAYS = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+
+$("school").textContent = CONFIG.schoolName;
+
+function tick(){
+  const n = new Date();
+  $("time").textContent = n.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+  $("date").textContent = n.toLocaleDateString([], {weekday:"long", month:"long", day:"numeric"});
+}
+
+// Built-in food pictures (simple drawings), picked by words in the main dish's name
+const FOOD_ICONS = [
+  [/pizza/, '<circle cx="32" cy="32" r="26" fill="#e8a33d"/><circle cx="32" cy="32" r="21" fill="#f6d36b"/><g fill="#d6452f"><circle cx="24" cy="24" r="4.5"/><circle cx="40" cy="27" r="4.5"/><circle cx="29" cy="41" r="4.5"/><circle cx="42" cy="42" r="3.5"/></g><path d="M32 11v42M11 32h42" stroke="#e8a33d" stroke-width="2"/>'],
+  [/burger|slider/, '<path d="M10 30a22 16 0 0 1 44 0z" fill="#e2a24a"/><rect x="9" y="31" width="46" height="5" rx="2.5" fill="#5bb04a"/><rect x="10" y="37" width="44" height="7" rx="3.5" fill="#7a4325"/><path d="M10 46h44v3a6 6 0 0 1-6 6H16a6 6 0 0 1-6-6z" fill="#e2a24a"/><g fill="#fff3d0"><circle cx="24" cy="22" r="1.4"/><circle cx="32" cy="19" r="1.4"/><circle cx="40" cy="23" r="1.4"/></g>'],
+  [/taco|quesadilla|burrito|nacho|enchilada|fajita/, '<path d="M8 44a24 24 0 0 1 48 0z" fill="#f2c04e"/><path d="M14 44a18 16 0 0 1 36 0" fill="#7a4325"/><g fill="#5bb04a"><circle cx="20" cy="36" r="4"/><circle cx="30" cy="31" r="4"/><circle cx="41" cy="35" r="4"/></g><circle cx="26" cy="38" r="3" fill="#d6452f"/><circle cx="36" cy="37" r="3" fill="#d6452f"/>'],
+  [/pasta|spaghetti|tortellini|ravioli|linguin|alfredo|macaroni|mac and|mac &|noodle|lasagna|ziti|penne/, '<path d="M8 34h48a24 18 0 0 1-48 0z" fill="#4f86c6"/><path d="M14 34c2-10 8-14 18-14s16 4 18 14z" fill="#f6d36b"/><path d="M18 30c4-6 8-6 12 0s8 6 12 0M20 25c4-4 8-4 12 0s8 4 12 0" stroke="#e8b84a" stroke-width="2" fill="none"/><circle cx="32" cy="24" r="4" fill="#d6452f"/>'],
+  [/soup|chowder|chili|stew/, '<path d="M8 32h48a24 20 0 0 1-48 0z" fill="#e87324"/><ellipse cx="32" cy="32" rx="24" ry="5" fill="#f6c27a"/><path d="M24 22c-3-4 3-6 0-10M32 22c-3-4 3-6 0-10M40 22c-3-4 3-6 0-10" stroke="#b9c1cc" stroke-width="2.5" fill="none" stroke-linecap="round"/>'],
+  [/fish|salmon|tilapia|cod|tuna|shrimp/, '<path d="M8 32c10-14 28-14 38 0-10 14-28 14-38 0z" fill="#f29a52"/><path d="M46 32l10-9v18z" fill="#e87324"/><circle cx="18" cy="29" r="2.5" fill="#1d1d1f"/>'],
+  [/sandwich|grilled cheese|panini|wrap|sub|hot dog|wing/, '<path d="M10 46L32 12l22 34z" fill="#e9c27d"/><path d="M14 44L32 17l18 27z" fill="#fff1c9"/><path d="M15 41h34" stroke="#f2b632" stroke-width="5"/><path d="M17 37h30" stroke="#5bb04a" stroke-width="3"/>'],
+  [/chicken|tender|nugget|turkey|drumstick/, '<path d="M30 14c12-4 22 6 18 18-3 9-12 12-20 10l-8 8a5 5 0 1 1-6-6l8-8c-3-8 0-19 8-22z" fill="#c9782f"/><path d="M32 18c8-2 14 4 12 12" stroke="#e7a35c" stroke-width="3" fill="none" stroke-linecap="round"/><circle cx="13" cy="48" r="4" fill="#fff3d0"/><circle cx="17" cy="52" r="4" fill="#fff3d0"/>'],
+  [/rice|stir fry|teriyaki|curry/, '<path d="M8 34h48a24 18 0 0 1-48 0z" fill="#d6452f"/><path d="M14 34c2-11 9-15 18-15s16 4 18 15z" fill="#fffaf0"/><g fill="#e9e1cf"><circle cx="24" cy="28" r="1.6"/><circle cx="31" cy="24" r="1.6"/><circle cx="38" cy="28" r="1.6"/><circle cx="30" cy="31" r="1.6"/></g>'],
+  [/./, '<circle cx="32" cy="34" r="22" fill="#fff"/><circle cx="32" cy="34" r="22" fill="none" stroke="#d9d2c8" stroke-width="3"/><circle cx="32" cy="34" r="13" fill="none" stroke="#ece6dd" stroke-width="2"/><path d="M6 14v14M10 14v14M6 24h4M8 28v24" stroke="#9aa5b4" stroke-width="2.5" stroke-linecap="round"/><path d="M57 14c-4 2-5 10-1 14v24" stroke="#9aa5b4" stroke-width="2.5" fill="none" stroke-linecap="round"/>']
+];
+function foodPicture(name){
+  const n = name.toLowerCase();
+  for (const [word, file] of Object.entries(FOOD_PICTURES)) {
+    if (word && n.includes(word.toLowerCase())) {
+      const img = document.createElement("img"); img.src = file; img.alt = ""; return img;
+    }
+  }
+  const icon = FOOD_ICONS.find(([re]) => re.test(n));
+  const wrap = document.createElement("div");
+  wrap.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true">' + icon[1] + '</svg>';
+  return wrap.firstChild;
+}
+
+let lunchData = null;
+function renderLunch(week, today){
+  $("lunch").innerHTML = "";
+  for (const [day, item] of Object.entries(week)) {
+    const d = document.createElement("div");
+    d.className = "day" + (day === today ? " today" : "");
+    d.innerHTML = '<div class="n"></div><div class="m"></div><div class="s"></div>';
+    if (SHOW_FOOD_PICTURES && day === today && item.pic !== false) { const pic = foodPicture(item.main); pic.classList.add("pic"); pic.onerror = () => pic.remove(); d.insertBefore(pic, d.querySelector(".m")); }
+    d.querySelector(".n").textContent = day === today ? "Today" : day;
+    d.querySelector(".m").textContent = item.main;
+    d.querySelector(".s").textContent = item.sides;
+    if (!item.sides) d.querySelector(".s").remove();
+    $("lunch").appendChild(d);
+  }
+}
+
+// Monday of this school week (on weekends, next week's Monday)
+function weekMonday(){
+  const n = new Date(); n.setHours(0,0,0,0);
+  const dow = n.getDay();
+  n.setDate(n.getDate() + (dow === 0 ? 1 : dow === 6 ? 2 : 1 - dow));
+  return n;
+}
+function ymd(d){ return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
+
+async function loadLunch(){
+  const ns = CONFIG.nutrislice, mon = weekMonday();
+  const y = mon.getFullYear(), m = mon.getMonth()+1, dd = mon.getDate();
+  const url = CONFIG.lunchProxyUrl
+    ? CONFIG.lunchProxyUrl + "?y=" + y + "&m=" + m + "&d=" + dd
+    : "https://" + ns.district + ".api.nutrislice.com/menu/api/weeks/school/" + ns.school +
+      "/menu-type/" + ns.menu + "/" + y + "/" + m + "/" + dd + "/";
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(r.status);
+    const data = await r.json();
+    const week = {};
+    for (let i = 0; i < 5; i++) {
+      const d = new Date(mon); d.setDate(mon.getDate() + i);
+      const day = (data.days || []).find(x => x.date === ymd(d));
+      // Group the day's foods by station; the first station is the main hot lunch
+      const groups = [];
+      for (const it of (day && day.menu_items || [])) {
+        if (it.is_station_header || it.is_section_title) { groups.push({ name: (it.text || "").toLowerCase(), foods: [] }); continue; }
+        if (it.food && it.food.name) {
+          if (!groups.length) groups.push({ name: "", foods: [] });
+          groups[groups.length - 1].foods.push(it.food.name.trim().replace(/\s+\d+$/, ""));
+        }
+      }
+      const mainGroup = groups.find(g => g.foods.length) || { foods: [] };
+      const foods = mainGroup.foods;
+      const note = day && (day.menu_items || []).find(m => m.is_section_title && m.text && /no school|closed|holiday|break/i.test(m.text));
+      week[DAYS[d.getDay()]] = foods.length
+        ? { main: foods[0], sides: foods.slice(1, 5).join(", ") }
+        : { main: note ? note.text : "No menu posted", sides: "", pic: false };
+    }
+    lunchData = week;
+  } catch (e) {
+    lunchData = null;   // fall back to the backup list
+  }
+  renderLunch(lunchData || LUNCH_UNAVAILABLE, DAYS[new Date().getDay()]);
+}
+
+function renderDaily(){
+  applyDeiPost();
+  const n = new Date();
+  const today = DAYS[n.getDay()];
+  if (lunchData) renderLunch(lunchData, today);
+  const key = String(n.getMonth()+1).padStart(2,"0") + "-" + String(n.getDate()).padStart(2,"0");
+  const h = HOLIDAYS[key];
+  // Next school day's holiday (skips the weekend: on Friday it shows Monday)
+  const nx = new Date(n); nx.setDate(n.getDate() + 1);
+  while (nx.getDay() === 0 || nx.getDay() === 6) nx.setDate(nx.getDate() + 1);
+  const nh = HOLIDAYS[String(nx.getMonth()+1).padStart(2,"0") + "-" + String(nx.getDate()).padStart(2,"0")];
+  const isTomorrow = (nx - n) < 2 * 864e5 && nx.getDate() !== n.getDate() && ((nx.getDay() - n.getDay() + 7) % 7) === 1;
+  $("nextlabel").textContent = (isTomorrow ? "Tomorrow" : DAYS[nx.getDay()]) + " is";
+  $("nextname").textContent = nh ? nh.name : "";
+  $("next").style.display = nh ? "block" : "none";
+  $("hname").textContent = h ? h.name : "A brand-new day";
+  $("hfact").textContent = h ? h.fact : "No holiday listed for today — ask a friend what they're celebrating!";
+  const gif = $("hgif");
+  gif.parentElement.classList.toggle("has", !!(h && h.gif));
+  if (h && h.gif) {
+    gif.onerror = () => { gif.style.display = "none"; };
+    gif.src = h.gif;
+    gif.alt = h.name;
+    gif.style.display = "block";
+  } else {
+    gif.removeAttribute("src");
+    gif.style.display = "none";
+  }
+  $("deihead").textContent = DEI.heading || "DEI Corner";
+  $("deititle").textContent = DEI.title;
+  $("deitext").textContent = DEI.spotlight;
+  const dp = $("deipic");
+  $("deibody").classList.toggle("has", !!DEI.picture);
+  if (DEI.picture) {
+    dp.onerror = () => { dp.style.display = "none"; $("deibody").classList.remove("has"); };
+    if (dp.getAttribute("src") !== DEI.picture) dp.src = DEI.picture;
+    dp.alt = DEI.title;
+    dp.style.display = "block";
+  } else {
+    dp.removeAttribute("src");
+    dp.style.display = "none";
+  }
+  const dayOfYear = Math.floor((n - new Date(n.getFullYear(),0,0)) / 864e5);
+  const g = DEI.greetings[dayOfYear % DEI.greetings.length];
+  $("hello").textContent = g[0] + "!";
+  $("hellolang").textContent = "\"Hello\" in " + g[1];
+}
+
+// Simple drawn icons
+const ICONS = {
+  sun: '<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="22" fill="#f5b400"/><g stroke="#f5b400" stroke-width="7" stroke-linecap="round">' +
+       [0,45,90,135,180,225,270,315].map(a=>{const r=a*Math.PI/180;return `<line x1="${50+33*Math.cos(r)}" y1="${50+33*Math.sin(r)}" x2="${50+44*Math.cos(r)}" y2="${50+44*Math.sin(r)}"/>`}).join("") + '</g></svg>',
+  cloud: '<svg viewBox="0 0 100 100"><circle cx="34" cy="38" r="16" fill="#f5b400"/><path d="M28 74h46a15 15 0 0 0 0-30 21 21 0 0 0-40-4 17 17 0 0 0-6 34z" fill="#b9c1cc"/></svg>',
+  rain: '<svg viewBox="0 0 100 100"><path d="M26 58h48a15 15 0 0 0 0-30 21 21 0 0 0-40-4 17 17 0 0 0-8 34z" fill="#9aa5b4"/><g stroke="#2f7fd6" stroke-width="6" stroke-linecap="round"><line x1="34" y1="68" x2="29" y2="82"/><line x1="52" y1="68" x2="47" y2="82"/><line x1="70" y1="68" x2="65" y2="82"/></g></svg>',
+  snow: '<svg viewBox="0 0 100 100"><path d="M26 56h48a15 15 0 0 0 0-30 21 21 0 0 0-40-4 17 17 0 0 0-8 34z" fill="#b9c1cc"/><g fill="#5aa6e8"><circle cx="32" cy="72" r="5"/><circle cx="50" cy="80" r="5"/><circle cx="68" cy="72" r="5"/></g></svg>',
+  storm: '<svg viewBox="0 0 100 100"><path d="M26 56h48a15 15 0 0 0 0-30 21 21 0 0 0-40-4 17 17 0 0 0-8 34z" fill="#7d8796"/><path d="M52 58 40 78h10l-6 16 18-24H52l6-12z" fill="#f5b400"/></svg>'
+};
+function describe(code){
+  if (code === 0) return ["Clear skies","sun"];
+  if (code <= 2) return ["Partly cloudy","cloud"];
+  if (code === 3) return ["Cloudy","cloud"];
+  if (code <= 48) return ["Foggy","cloud"];
+  if (code <= 57) return ["Drizzle","rain"];
+  if (code <= 67) return ["Rain","rain"];
+  if (code <= 77) return ["Snow","snow"];
+  if (code <= 82) return ["Rain showers","rain"];
+  if (code <= 86) return ["Snow showers","snow"];
+  return ["Thunderstorms","storm"];
+}
+function compass(deg){ return ["N","NE","E","SE","S","SW","W","NW"][Math.round(deg/45)%8]; }
+
+async function loadWeather(){
+  const url = "https://api.open-meteo.com/v1/forecast?latitude=" + CONFIG.latitude + "&longitude=" + CONFIG.longitude +
+    "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m" +
+    "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,snowfall_sum" +
+    "&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&timezone=auto&forecast_days=1";
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(r.status);
+    const w = await r.json();
+    const c = w.current, d = w.daily;
+    const [label, icon] = describe(c.weather_code);
+    $("temp").textContent = Math.round(c.temperature_2m) + "°";
+    $("cond").textContent = label;
+    $("feels").textContent = "Feels like " + Math.round(c.apparent_temperature) + "°";
+    $("hilo").textContent = Math.round(d.temperature_2m_max[0]) + "° / " + Math.round(d.temperature_2m_min[0]) + "°";
+    $("wicon").innerHTML = ICONS[icon];
+    $("wind").textContent = Math.round(c.wind_speed_10m) + " mph " + compass(c.wind_direction_10m);
+    $("precip").textContent = (d.precipitation_probability_max[0] ?? 0) + "%";
+    const snow = d.snowfall_sum[0] || 0;
+    const tips = [];
+    const policyTemp = Math.round(CONFIG.outdoorReadyUses === "feelsLike" ? c.apparent_temperature : c.temperature_2m);
+    const level = OUTDOOR_READY.find(l => policyTemp <= l.upTo);
+    $("readytext").textContent = level.text;
+    $("ready").classList.toggle("stop", !!level.noRecess);
+    $("ready").style.display = level.hidden ? "none" : "flex";
+    if (d.precipitation_probability_max[0] >= 50) tips.push("Good chance of rain or snow — dress for the weather.");
+    if (snow >= 0.5) tips.push("Snow on the way!");
+    if (c.wind_gusts_10m >= 30) tips.push("Very windy — gusts up to " + Math.round(c.wind_gusts_10m) + " mph.");
+    $("alert").style.display = tips.length ? "block" : "none";
+    $("alert").textContent = tips.join(" ");
+  } catch (e) {
+    $("cond").textContent = "Weather unavailable";
+    $("ready").style.display = "none";
+  }
+}
+
+let lastDeiPosts = [];
+function applyDeiPost(){
+  const today = ymd(new Date());
+  const post = lastDeiPosts
+    .filter(p => p.start && p.start <= today)
+    .sort((a, b) => a.start < b.start ? -1 : 1)
+    .pop();
+  if (!post) return;
+  DEI.heading = post.heading || "DEI Corner";
+  DEI.title = post.title || "";
+  DEI.spotlight = post.message || "";
+  DEI.picture = /^https?:\/\//.test(post.picture || "") ? post.picture : "";
+}
+
+// Pull DEI Corner posts, food pictures and holiday GIFs from the Google Sheet
+async function loadContent(){
+  if (!CONFIG.lunchProxyUrl) return;
+  try {
+    const r = await fetch(CONFIG.lunchProxyUrl + "?type=content");
+    if (!r.ok) return;
+    const c = await r.json();
+    // DEI Corner: use the scheduled post with the latest start date that isn't in the future
+    lastDeiPosts = Array.isArray(c.deiPosts) ? c.deiPosts : lastDeiPosts;
+    for (const [word, link] of Object.entries(c.foodPictures || {})) {
+      if (/^https?:\/\//.test(link)) FOOD_PICTURES[word] = link;
+    }
+    for (const [date, link] of Object.entries(c.holidayGifs || {})) {
+      if (HOLIDAYS[date] && /^https?:\/\//.test(link)) HOLIDAYS[date].gif = link;
+    }
+    renderDaily();
+    if (lunchData) renderLunch(lunchData, DAYS[new Date().getDay()]);
+  } catch (e) { /* keep what's already showing */ }
+}
+
+tick(); renderDaily(); loadWeather(); loadLunch(); loadContent();
+setInterval(loadContent, CONFIG.contentRefreshMinutes * 60 * 1000);
+setInterval(loadLunch, CONFIG.lunchRefreshMinutes * 60 * 1000);
+setInterval(tick, 1000 * 15);
+setInterval(loadWeather, CONFIG.weatherRefreshMinutes * 60 * 1000);
+// Refresh the whole page shortly after midnight so the date, lunch and fact roll over
+let lastDay = new Date().getDate();
+setInterval(() => { if (new Date().getDate() !== lastDay) location.reload(); }, 60 * 1000);
+}
+</script>
+</body>
+</html>
