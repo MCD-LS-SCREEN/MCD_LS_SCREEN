@@ -16,7 +16,7 @@ const CONFIG = {
   nutrislice: { district: "mcdonogh", school: "mcdonogh-school", menu: "lower-school" },
   // Paste your Google Apps Script web app link here (see setup steps) so the board can read the menu
   // The same Google Apps Script also passes the "Daily Board Content" Google Sheet
-  // (DEI Corner, food pictures, holiday GIFs) to the board.
+  // (Announcements, food pictures, holidays, greetings, rotation days) to the board.
   contentRefreshMinutes: 10,
   greetingMinutes: 5,   // how often the "Hello" greeting changes
   lunchProxyUrl: "https://script.google.com/macros/s/AKfycbzCZ27xBel4Xlm8iPHLWU0q6MHsdVlaSgFVfMt4cZqzFOaNIXv8kIYzZ_oYHqABLVGEXQ/exec",
@@ -741,25 +741,31 @@ async function loadWeather(){
 let lastDeiPosts = [];
 function applyDeiPost(){
   const today = ymd(new Date());
-  const post = lastDeiPosts
-    .filter(p => p.start && p.start <= today)
-    .sort((a, b) => a.start < b.start ? -1 : 1)
-    .pop();
+  const def = lastDeiPosts.find(p => p.isDefault);
+  const dated = lastDeiPosts.filter(p => !p.isDefault && p.start).sort((a, b) => a.start < b.start ? -1 : 1);
+  // A post with no End date runs until the next dated post starts
+  const active = dated.filter((p, i) => {
+    if (p.start > today) return false;
+    if (p.end) return today <= p.end;
+    const next = dated.slice(i + 1).find(q => q.start > p.start);
+    return !next || today < next.start;
+  });
+  const post = active.pop() || def;
   if (!post) return;
-  DEI.heading = post.heading || "DEI Corner";
+  DEI.heading = post.heading || (def && def.heading) || "Announcements";
   DEI.title = post.title || "";
   DEI.spotlight = post.message || "";
   DEI.picture = /^https?:\/\//.test(post.picture || "") ? post.picture : "";
 }
 
-// Pull DEI Corner posts, food pictures and holiday GIFs from the Google Sheet
+// Pull Announcements posts, food pictures and holiday GIFs from the Google Sheet
 async function loadContent(){
   if (!CONFIG.lunchProxyUrl) return;
   try {
     const r = await fetch(CONFIG.lunchProxyUrl + "?type=content");
     if (!r.ok) return;
     const c = await r.json();
-    // DEI Corner: use the scheduled post with the latest start date that isn't in the future
+    // Announcements: the default post, or a dated post while it's active
     lastDeiPosts = Array.isArray(c.deiPosts) ? c.deiPosts : lastDeiPosts;
     for (const [word, link] of Object.entries(c.foodPictures || {})) {
       if (/^https?:\/\//.test(link)) FOOD_PICTURES[word] = link;
