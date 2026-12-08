@@ -357,7 +357,7 @@ header h1{font-size:clamp(22px,3vw,58px);font-weight:500}
 
 <style>
 .days{display:grid;grid-template-rows:repeat(5,minmax(0,1fr));gap:.7vh;flex:1;min-height:0}
-.day{background:var(--bg);border-radius:12px;padding:0 1vw;display:grid;grid-template-columns:clamp(100px,8.5vw,180px) minmax(0,1fr) auto;grid-template-rows:auto auto;align-content:center;column-gap:1vw}
+.day{background:var(--bg);border-radius:12px;padding:0 1vw;display:grid;grid-template-columns:clamp(100px,8.5vw,180px) minmax(0,max-content) auto 1fr;grid-template-rows:auto auto;align-content:center;column-gap:1vw}
 .day .pic{grid-row:1 / span 2;grid-column:3;align-self:center;width:clamp(34px,min(3vw,4.8vh),60px);height:clamp(34px,min(3vw,4.8vh),60px);object-fit:cover;border-radius:10px;background:#fff;display:block}
 .day .m,.day .s{grid-column:2}
 .day .n{grid-row:1 / span 2;align-self:center;font-weight:500;font-size:clamp(13px,1.15vw,24px);color:var(--soft)}
