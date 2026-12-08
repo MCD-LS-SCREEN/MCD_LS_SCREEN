@@ -16,9 +16,10 @@ const CONFIG = {
   nutrislice: { district: "mcdonogh", school: "mcdonogh-school", menu: "lower-school" },
   // Paste your Google Apps Script web app link here (see setup steps) so the board can read the menu
   // The same Google Apps Script also passes the "Daily Board Content" Google Sheet
-  // (Announcements, food pictures, holidays, greetings, rotation days) to the board.
+  // (4th Quadrant posts, announcement bar, food pictures, holidays, greetings, rotation days) to the board.
   contentRefreshMinutes: 10,
-  greetingMinutes: 5,   // how often the "Hello" greeting changes
+  greetingMinutes: 5,
+  bannerSeconds: 12,     // with several announcement-bar messages, how long each one shows   // how often the "Hello" greeting changes
   lunchProxyUrl: "https://script.google.com/macros/s/AKfycbzCZ27xBel4Xlm8iPHLWU0q6MHsdVlaSgFVfMt4cZqzFOaNIXv8kIYzZ_oYHqABLVGEXQ/exec",
   lunchRefreshMinutes: 60,
   // Your school's location. Find it by right-clicking your school in Google Maps.
@@ -268,7 +269,8 @@ html,body{height:100%}
 body{margin:0;background:var(--page);color:var(--ink);font-family:"Gotham Narrow Book","Gotham Narrow","Gotham Book","Montserrat",system-ui,sans-serif;font-weight:400;overflow:hidden}
 h1,h2,h3{font-family:"Gotham Medium","Gotham","Montserrat",system-ui,sans-serif;font-weight:500;margin:0;line-height:1.05}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-.wrap{height:100vh;display:grid;grid-template-rows:auto 1fr;gap:1.6vh;padding:2.2vh 2vw}
+.wrap{height:100vh;display:flex;flex-direction:column;gap:1.6vh;padding:2.2vh 2vw}
+.wrap>header,.wrap>.banner{flex:none}
 </style>
 </head>
 <body>
@@ -296,7 +298,17 @@ header h1{font-size:clamp(22px,3vw,58px);font-weight:500}
 </header>
 
 <style>
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:1.6vh 1.4vw;min-height:0}
+.banner{display:none;align-items:center;gap:1.2vw;background:var(--ink);color:#fff;border-radius:14px;padding:1.2vh 1.6vw;border:2px solid #fff}
+.banner .tag{flex:none;background:var(--accent);color:#fff;border-radius:8px;padding:.5vh .8vw;font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:clamp(12px,1vw,20px)}
+.banner .msg{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:clamp(16px,1.7vw,34px);line-height:1.2;transition:opacity .5s;min-width:0}
+.banner .msg.fade{opacity:0}
+.banner .count{margin-left:auto;flex:none;font-size:clamp(11px,.9vw,18px);opacity:.75}
+.banner.urgent{background:#c62828}.banner.urgent .tag{background:#fff;color:#c62828}
+</style>
+<div class="banner" id="banner"><div class="tag" id="bannertag">Announcement</div><div class="msg" id="bannermsg"></div><div class="count" id="bannercount"></div></div>
+
+<style>
+.grid{flex:1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:1.6vh 1.4vw;min-height:0}
 .card{background:var(--card);border-radius:18px;padding:2.2vh 1.6vw;border:2px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow:hidden}
 .card h2{font-size:clamp(16px,1.7vw,34px);color:var(--accent);margin-bottom:1.2vh}
 .card p{margin:0;font-size:clamp(14px,1.5vw,30px);line-height:1.4}
@@ -358,7 +370,7 @@ header h1{font-size:clamp(22px,3vw,58px);font-weight:500}
 <style>
 .days{display:grid;grid-template-rows:repeat(5,minmax(0,1fr));gap:.7vh;flex:1;min-height:0}
 .day{background:var(--bg);border-radius:12px;padding:0 1vw;display:grid;grid-template-columns:clamp(100px,8.5vw,180px) minmax(0,max-content) auto 1fr;grid-template-rows:auto auto;align-content:center;column-gap:1vw}
-.day .pic{grid-row:1 / span 2;grid-column:3;align-self:center;width:clamp(34px,min(3vw,4.8vh),60px);height:clamp(34px,min(3vw,4.8vh),60px);object-fit:cover;border-radius:10px;background:#fff;display:block}
+.day .pic{grid-row:1 / span 2;grid-column:3;align-self:center;height:min(clamp(30px,min(3vw,4.8vh),60px), calc(100% - 8px));width:auto;aspect-ratio:1;object-fit:cover;border-radius:10px;background:#fff;display:block}
 .day .m,.day .s{grid-column:2}
 .day .n{grid-row:1 / span 2;align-self:center;font-weight:500;font-size:clamp(13px,1.15vw,24px);color:var(--soft)}
 .day .m{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:clamp(14px,1.2vw,25px);line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -535,8 +547,38 @@ function renderDayNumber(){
   $("dayno").style.display = n ? "flex" : "none";
 }
 
+// ---- Announcement bar under the header (from the "Announcement Bar" Sheet tab) ----
+let bannerItems = [], bannerIndex = 0;
+function activeBanners(){
+  const today = ymd(new Date());
+  const urgent = [], normal = [];
+  for (const b of bannerItems) {
+    if (!b.message) continue;
+    if (b.start && b.start > today) continue;
+    if (b.end && b.end < today) continue;
+    (b.urgent ? urgent : normal).push(b);
+  }
+  return urgent.concat(normal);   // urgent messages first
+}
+function renderBanner(step){
+  const list = activeBanners(), bar = $("banner");
+  if (!list.length) { bar.style.display = "none"; return; }
+  if (step) bannerIndex++;
+  const i = bannerIndex % list.length, b = list[i];
+  const show = () => {
+    $("bannermsg").textContent = b.message;
+    $("bannertag").textContent = b.label || (b.urgent ? "Important" : "Announcement");
+    bar.classList.toggle("urgent", !!b.urgent);
+    $("bannercount").textContent = list.length > 1 ? (i + 1) + " of " + list.length : "";
+    $("bannermsg").classList.remove("fade");
+  };
+  bar.style.display = "flex";
+  if (step && list.length > 1) { $("bannermsg").classList.add("fade"); setTimeout(show, 500); } else show();
+}
+
 function renderDaily(){
   applyDeiPost();
+  renderBanner(false);
   renderDayNumber();
   const n = new Date();
   const today = DAYS[n.getDay()];
@@ -758,14 +800,14 @@ function applyDeiPost(){
   DEI.picture = /^https?:\/\//.test(post.picture || "") ? post.picture : "";
 }
 
-// Pull Announcements posts, food pictures and holiday GIFs from the Google Sheet
+// Pull 4th Quadrant posts, announcement bar messages, food pictures and holiday GIFs from the Google Sheet
 async function loadContent(){
   if (!CONFIG.lunchProxyUrl) return;
   try {
     const r = await fetch(CONFIG.lunchProxyUrl + "?type=content");
     if (!r.ok) return;
     const c = await r.json();
-    // Announcements: the default post, or a dated post while it's active
+    // 4th Quadrant: the default post, or a dated post while it's active
     lastDeiPosts = Array.isArray(c.deiPosts) ? c.deiPosts : lastDeiPosts;
     for (const [word, link] of Object.entries(c.foodPictures || {})) {
       if (/^https?:\/\//.test(link)) FOOD_PICTURES[word] = link;
@@ -781,6 +823,7 @@ async function loadContent(){
       if (HOLIDAYS[date] && /^https?:\/\//.test(link)) HOLIDAYS[date].gif = link;
     }
     if (c.rotation && typeof c.rotation === "object") rotationOverrides = c.rotation;
+    if (Array.isArray(c.banners)) bannerItems = c.banners;
     if (Array.isArray(c.greetings) && c.greetings.length) DEI.greetings = c.greetings.filter(g => g[0]);
     renderDaily();
     if (lunchData) renderLunch(lunchData, DAYS[new Date().getDay()]);
@@ -794,6 +837,7 @@ setInterval(loadLunch, CONFIG.lunchRefreshMinutes * 60 * 1000);
 setInterval(tick, 1000 * 15);
 setInterval(loadWeather, (CONFIG.useSchoolWeather ? CONFIG.schoolWeatherRefreshSeconds : CONFIG.weatherRefreshMinutes * 60) * 1000);
 setInterval(tickLightning, 1000);
+setInterval(() => { if (activeBanners().length > 1) renderBanner(true); }, CONFIG.bannerSeconds * 1000);
 // Refresh the whole page shortly after midnight so the date, lunch and fact roll over
 let lastDay = new Date().getDate();
 setInterval(() => { if (new Date().getDate() !== lastDay) location.reload(); }, 60 * 1000);
