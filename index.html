@@ -427,8 +427,8 @@ $("school").textContent = CONFIG.schoolName;
 
 function tick(){
   const n = new Date();
-  $("time").textContent = n.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
-  $("date").textContent = n.toLocaleDateString([], {weekday:"long", month:"long", day:"numeric"});
+  $("time").textContent = n.toLocaleTimeString("en-US", {hour:"numeric", minute:"2-digit", hour12:true});
+  $("date").textContent = n.toLocaleDateString("en-US", {weekday:"long", month:"long", day:"numeric"});
 }
 
 // Built-in food pictures (simple drawings), picked by words in the main dish's name
