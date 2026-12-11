@@ -19,7 +19,8 @@ const CONFIG = {
   // (4th Quadrant posts, announcement bar, food pictures, holidays, greetings, rotation days) to the board.
   contentRefreshMinutes: 10,
   greetingMinutes: 5,
-  bannerSeconds: 12,     // with several announcement-bar messages, how long each one shows   // how often the "Hello" greeting changes
+  bannerSeconds: 12,
+  updateCheckMinutes: 3,   // how often the screens look for a newly uploaded version of this page     // with several announcement-bar messages, how long each one shows   // how often the "Hello" greeting changes
   lunchProxyUrl: "https://script.google.com/macros/s/AKfycbzCZ27xBel4Xlm8iPHLWU0q6MHsdVlaSgFVfMt4cZqzFOaNIXv8kIYzZ_oYHqABLVGEXQ/exec",
   lunchRefreshMinutes: 60,
   // Your school's location. Find it by right-clicking your school in Google Maps.
@@ -842,6 +843,23 @@ setInterval(() => { if (activeBanners().length > 1) renderBanner(true); }, CONFI
 // Refresh the whole page shortly after midnight so the date, lunch and fact roll over
 let lastDay = new Date().getDate();
 setInterval(() => { if (new Date().getDate() !== lastDay) location.reload(); }, 60 * 1000);
+
+// Check every few minutes for a newly uploaded version of this page, and reload when there is one,
+// so the screens pick up changes without anyone touching them.
+let pageVersion = null;
+async function checkForUpdate(){
+  if (!/^https?:/.test(location.protocol)) return;   // only when served from a website
+  try {
+    const r = await fetch(location.pathname + "?v=" + Date.now(), { cache: "no-store" });
+    if (!r.ok) return;
+    const text = await r.text();
+    if (text.length < 1000 || !text.includes("checkForUpdate")) return;   // ignore error pages
+    if (pageVersion === null) pageVersion = text;
+    else if (text !== pageVersion) location.reload();
+  } catch (e) { /* offline: try again next time */ }
+}
+checkForUpdate();
+setInterval(checkForUpdate, CONFIG.updateCheckMinutes * 60 * 1000);
 }
 </script>
 </body>
