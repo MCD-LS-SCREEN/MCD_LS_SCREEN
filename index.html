@@ -318,12 +318,12 @@ header h1{font-size:max(22px,3vw);font-weight:500}
 <main class="grid">
 
 <style>
-.wbody{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1.6vw;align-items:center;flex:1;min-height:0}
+.wbody{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:1.6vw;align-items:center;flex:1;min-height:0}
 .now{display:flex;flex-direction:column;align-items:flex-start;gap:.4vh}
 .trow{display:flex;align-items:center;gap:.8vw}
 .trow svg{width:max(44px,min(4.5vw,8vh));height:auto;flex:none;display:block}
 .temp{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:max(48px,min(6vw,10vh));line-height:.9}
-.cond{font-size:max(16px,1.7vw);font-weight:500}
+.cond{font-size:max(16px,1.7vw);font-weight:500;line-height:1.15;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .feels{font-size:max(14px,1.3vw);color:var(--soft)}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:1vh .8vw}
 .stat{background:var(--bg);border-radius:14px;padding:1vh .9vw}
@@ -728,7 +728,8 @@ async function loadSchoolWeather(){
   const day = periods.find(p => !/night/i.test(p.NAME || ""));
   const night = periods.find(p => /night/i.test(p.NAME || ""));
   const first = periods[0] || {};
-  let cond = first.SHORTFORECAST || "";
+  // Keep the short version: "Chance Rain Showers then Mostly Cloudy" -> "Chance Rain Showers"
+  let cond = (first.SHORTFORECAST || "").split(/\s+then\s+/i)[0];
   if (parseFloat(w.RAINRATE) > 0) cond = "Raining";
   // Chance of rain for the rest of today
   const today = ymd(new Date()), hourNow = new Date().getHours();
