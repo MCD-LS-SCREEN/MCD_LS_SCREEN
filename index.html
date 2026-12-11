@@ -330,7 +330,7 @@ header h1{font-size:max(22px,3vw);font-weight:500}
 .stat{background:var(--bg);border-radius:14px;padding:1vh .9vw}
 .stat.wide{grid-column:1 / -1}
 .stat .k{font-size:max(12px,1vw);color:var(--soft)}
-.stat .v{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:max(18px,min(1.9vw,3.4vh));white-space:nowrap}
+.stat .v{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:max(18px,min(1.9vw,3.4vh));white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ready{margin-top:1vh;border-radius:14px;padding:1vh 1.1vw;background:var(--ink);color:#fff;display:flex;align-items:baseline;gap:1vw;flex-wrap:wrap}
 .ready .k{font-size:max(12px,1vw);font-weight:500;color:var(--accent);white-space:nowrap}
 .ready .v{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:max(18px,min(1.8vw,3.2vh));line-height:1.1}
@@ -355,7 +355,7 @@ header h1{font-size:max(22px,3vw);font-weight:500}
   </div>
   <div class="stats">
     <div class="stat"><div class="k">Today's high / low</div><div class="v" id="hilo">--</div></div>
-    <div class="stat"><div class="k">Wind</div><div class="v" id="wind">--</div></div>
+    <div class="stat"><div class="k" id="windlabel">Wind</div><div class="v" id="wind">--</div></div>
     <div class="stat wide"><div class="k">Chance of precipitation today</div><div class="v" id="precip">--</div></div>
   </div>
   </div>
@@ -654,7 +654,9 @@ function showWeather(W){
   $("feels").textContent = "Feels like " + Math.round(W.feels) + "°";
   $("hilo").textContent = (W.hi == null ? "--" : Math.round(W.hi) + "°") + " / " + (W.lo == null ? "--" : Math.round(W.lo) + "°");
   $("wicon").innerHTML = ICONS[W.icon] || ICONS.cloud;
-  $("wind").textContent = Math.round(W.wind) + " mph " + (W.windDir || "");
+  // Direction (like WNW) goes in the small label so the speed always fits
+  $("windlabel").textContent = W.windDir ? "Wind \u00b7 " + W.windDir : "Wind";
+  $("wind").textContent = Math.round(W.wind) + " mph";
   $("precip").textContent = (W.precip == null ? "--" : W.precip + "%");
   const tips = [];
   if (W.precip >= 50) tips.push("Good chance of rain or snow — dress for the weather.");
