@@ -34,15 +34,16 @@ const CONFIG = {
   outdoorReadyUses: "feelsLike"
 };
 
-// "Outdoor Ready" standard. Each line applies up to and including "upTo" degrees F
-// (temperatures are rounded to the nearest degree first).
-const OUTDOOR_READY = [
-  { upTo: 20,       text: "No outdoor recess", noRecess: true },
-  { upTo: 25,       text: "Winter coat, gloves, and hat required" },
-  { upTo: 35,       text: "Coat OR 2 sweatshirts" },
-  { upTo: 45,       text: "Sweatshirt" },
-  { upTo: 50,       text: "Long-sleeve shirt" },
-  { upTo: Infinity, text: "", hidden: true }   // above 50°: bar is hidden
+// "Outdoor Ready" standard (built-in; the Sheet's Outdoor Ready tab replaces it).
+// Each line covers a temperature range in degrees F, "from" and "to" both included
+// (null = no limit). The temperature is rounded first; the first matching line wins.
+// Outside every range, the bar is hidden.
+let OUTDOOR_READY = [
+  { from: null, to: 20, text: "No outdoor recess", noRecess: true },
+  { from: 21,   to: 25, text: "Winter coat, gloves, and hat required" },
+  { from: 26,   to: 35, text: "Coat OR 2 sweatshirts" },
+  { from: 36,   to: 45, text: "Sweatshirt" },
+  { from: 46,   to: 50, text: "Long-sleeve shirt" }
 ];
 
 // Shown if the Nutrislice menu can't be reached
@@ -686,10 +687,12 @@ function showOutdoorOrLightning(){
   }
   $("bolt").style.display = "none";
   if (lastPolicyTemp == null) { $("ready").style.display = "none"; return; }
-  const level = OUTDOOR_READY.find(l => lastPolicyTemp <= l.upTo);
+  const t = lastPolicyTemp;
+  const level = OUTDOOR_READY.find(l => (l.from == null || t >= l.from) && (l.to == null || t <= l.to) && l.text);
+  if (!level) { $("ready").style.display = "none"; return; }
   $("readytext").textContent = level.text;
   $("ready").classList.toggle("stop", !!level.noRecess);
-  $("ready").style.display = level.hidden ? "none" : "flex";
+  $("ready").style.display = "flex";
 }
 function tickLightning(){
   if (!lightningActive() || !lightning.until) { $("boltcount").style.display = "none"; return; }
@@ -828,6 +831,19 @@ async function loadContent(){
     }
     if (c.rotation && typeof c.rotation === "object") rotationOverrides = c.rotation;
     if (Array.isArray(c.banners)) bannerItems = c.banners;
+    // Outdoor Ready tab: replaces the built-in policy when it has at least one row
+    if (c.outdoorReady && Array.isArray(c.outdoorReady.levels) && c.outdoorReady.levels.length) {
+      const num = v => (v === "" || v == null || !isFinite(+v)) ? null : +v;
+      OUTDOOR_READY = c.outdoorReady.levels
+        .map(l => ({ from: num(l.from), to: num(l.to), text: l.text || "", noRecess: !!l.red }))
+        .filter(l => l.text && (l.from != null || l.to != null));
+      if (c.outdoorReady.uses === "actual" || c.outdoorReady.uses === "feelsLike") {
+        const changed = CONFIG.outdoorReadyUses !== c.outdoorReady.uses;
+        CONFIG.outdoorReadyUses = c.outdoorReady.uses;
+        if (changed) loadWeather();
+      }
+      showOutdoorOrLightning();
+    }
     if (Array.isArray(c.greetings) && c.greetings.length) DEI.greetings = c.greetings.filter(g => g[0]);
     renderDaily();
     if (lunchData) renderLunch(lunchData, DAYS[new Date().getDay()]);
