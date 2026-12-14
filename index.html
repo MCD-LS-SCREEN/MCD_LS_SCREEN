@@ -250,11 +250,16 @@ const DEI = {
   picture: "",
   title: "Celebrating our community",
   spotlight: "This week we're learning how families around our school celebrate winter — share a tradition from your home with your class!",
+  // [greeting, language, how to say it: syllables split by "-", the loud syllable in CAPITALS]
   greetings: [
-    ["Hola", "Spanish"], ["Bonjour", "French"], ["Jambo", "Swahili"], ["Namaste", "Hindi"],
-    ["Ni hao", "Mandarin"], ["Shalom", "Hebrew"], ["Salaam", "Arabic"], ["Konnichiwa", "Japanese"],
-    ["Annyeong", "Korean"], ["Olá", "Portuguese"], ["Ciao", "Italian"], ["Hallo", "German"],
-    ["Sawubona", "Zulu"], ["Aloha", "Hawaiian"], ["Xin chào", "Vietnamese"], ["Kamusta", "Tagalog"]
+    ["Hola", "Spanish", "OH-lah"], ["Bonjour", "French", "bohn-ZHOOR"],
+    ["Jambo", "Swahili", "JAHM-boh"], ["Namaste", "Hindi", "nuh-muh-STAY"],
+    ["Ni hao", "Mandarin", "nee-HOW"], ["Shalom", "Hebrew", "shah-LOHM"],
+    ["Salaam", "Arabic", "sah-LAHM"], ["Konnichiwa", "Japanese", "koh-nee-chee-wah"],
+    ["Annyeong", "Korean", "ahn-nyuhng"], ["Olá", "Portuguese", "oh-LAH"],
+    ["Ciao", "Italian", "CHOW"], ["Hallo", "German", "HAH-loh"],
+    ["Sawubona", "Zulu", "sah-woo-BOH-nah"], ["Aloha", "Hawaiian", "ah-LOH-hah"],
+    ["Xin chào", "Vietnamese", "sin-CHOW"], ["Kamusta", "Tagalog", "kah-MOO-stah"]
   ]
 };
 /* ===================================================================== */
@@ -399,6 +404,13 @@ header h1{font-size:max(22px,3vw);font-weight:500}
 .hello{transition:opacity .6s}.hello.fade{opacity:0}
 .hello .w{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:max(24px,2.8vw);color:var(--accent);line-height:1}
 .hello .l{font-size:max(12px,1vw);color:var(--soft)}
+.hello{display:flex;align-items:flex-end;justify-content:space-between;gap:1.2vw;flex-wrap:wrap}
+.say{display:flex;align-items:center;gap:.5vw;flex-wrap:wrap}
+.say .k{font-size:max(11px,.9vw);color:var(--soft);margin-right:.2vw}
+.say .syl{font-family:"Gotham Medium","Gotham","Montserrat",sans-serif;font-weight:500;font-size:max(14px,1.35vw);line-height:1;
+  padding:.55vh .7vw;border-radius:999px;background:var(--bg);color:var(--ink)}
+.say .syl.loud{background:var(--accent);color:#fff;font-size:max(16px,1.6vw)}
+.say .dot{color:var(--line);font-size:max(12px,1vw)}
 </style>
   <section class="card">
     <h2>Today is...</h2>
@@ -414,7 +426,7 @@ header h1{font-size:max(22px,3vw);font-weight:500}
       <div><h3 id="deititle"></h3><p id="deitext"></p></div>
       <img id="deipic" alt="">
     </div>
-    <div class="hello" id="hellobox"><div class="w" id="hello"></div><div class="l" id="hellolang"></div></div>
+    <div class="hello" id="hellobox"><div><div class="w" id="hello"></div><div class="l" id="hellolang"></div></div><div class="say" id="say"></div></div>
   </section>
 
 </main>
@@ -524,6 +536,25 @@ async function loadLunch(){
 
 // Rotate the "Hello" greeting every few minutes (all screens stay in step)
 let greetingIndex = -1;
+// "Say it" guide: one bubble per syllable, the loud (CAPITALS) syllable in orange
+function renderSayIt(guide){
+  const box = $("say");
+  box.innerHTML = "";
+  const parts = guide.split(/[-\s·]+/).filter(Boolean);
+  if (!parts.length) { box.style.display = "none"; return; }
+  box.style.display = "flex";
+  const k = document.createElement("span"); k.className = "k"; k.textContent = "Say it:";
+  box.appendChild(k);
+  parts.forEach((part, i) => {
+    if (i) { const d = document.createElement("span"); d.className = "dot"; d.textContent = "•"; box.appendChild(d); }
+    const s = document.createElement("span");
+    const loud = part.length > 1 && part === part.toUpperCase() && /[A-Z]/.test(part);
+    s.className = "syl" + (loud ? " loud" : "");
+    s.textContent = loud ? part : part.toLowerCase();
+    box.appendChild(s);
+  });
+}
+
 function renderGreeting(force){
   const list = DEI.greetings || [];
   if (!list.length) return;
@@ -534,6 +565,7 @@ function renderGreeting(force){
   const show = () => {
     $("hello").textContent = /[!?.]$/.test(g[0]) ? g[0] : g[0] + "!";
     $("hellolang").textContent = g[1] ? "\"Hello\" in " + g[1] : "";
+    renderSayIt(g[2] || "");
     box.classList.remove("fade");
   };
   if (force) { show(); return; }
