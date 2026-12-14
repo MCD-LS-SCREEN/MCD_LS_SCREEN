@@ -660,7 +660,12 @@ function showWeather(W){
   $("wind").textContent = Math.round(W.wind) + " mph";
   $("precip").textContent = (W.precip == null ? "--" : W.precip + "%");
   const tips = [];
-  if (W.precip >= 50) tips.push("Good chance of rain or snow — dress for the weather.");
+  if (W.precip >= 50) {
+    // Only mention snow when the forecast actually calls for it
+    if (W.kind === "snow") tips.push("Good chance of snow — dress for the weather.");
+    else if (W.kind === "mix") tips.push("Good chance of rain or snow — dress for the weather.");
+    else tips.push("Good chance of rain — bring a raincoat.");
+  }
   if (W.snow >= 0.5) tips.push("Snow on the way!");
   if (W.gust >= 30) tips.push("Very windy — gusts up to " + Math.round(W.gust) + " mph.");
   $("alert").style.display = tips.length ? "block" : "none";
@@ -702,6 +707,13 @@ function tickLightning(){
 }
 
 // ---- School weather station (mcdonogh.org/weather, through the Apps Script) ----------
+// What kind of precipitation the forecast calls for: "snow", "mix" (rain and snow) or "rain"
+function precipKind(text){
+  const t = (text || "").toLowerCase();
+  const snow = /snow|flurr|sleet|wintry|freezing/.test(t);
+  const rain = /rain|shower|drizzle|thunder|storm/.test(t) && !/snow shower/.test(t.replace(/rain (and|or) snow showers?/, ""));
+  return snow ? (rain ? "mix" : "snow") : "rain";
+}
 function iconFor(text){
   const t = (text || "").toLowerCase();
   if (/thunder|storm|lightning/.test(t)) return "storm";
@@ -748,7 +760,7 @@ async function loadSchoolWeather(){
     hi: day && /today|this afternoon/i.test(day.NAME || "") ? day.TEMPERATURE : null,
     lo: night ? night.TEMPERATURE : null,
     wind: parseFloat(w.WINDSPEED10MIN) || 0, windDir: w.WINDCOMPASS || "", gust: parseFloat(w.WINDGUST10MIN) || 0,
-    precip: precip == null ? 0 : precip, snow: 0
+    precip: precip == null ? 0 : precip, snow: 0, kind: precipKind(periods.filter(p => !/night/i.test(p.NAME || "")).map(p => p.SHORTFORECAST).join(" ") || first.SHORTFORECAST)
   });
 }
 
@@ -768,7 +780,8 @@ async function loadBackupWeather(){
     temp: c.temperature_2m, feels: c.apparent_temperature, cond: label, icon,
     hi: d.temperature_2m_max[0], lo: d.temperature_2m_min[0],
     wind: c.wind_speed_10m, windDir: compass(c.wind_direction_10m), gust: c.wind_gusts_10m,
-    precip: d.precipitation_probability_max[0] ?? 0, snow: d.snowfall_sum[0] || 0
+    precip: d.precipitation_probability_max[0] ?? 0, snow: d.snowfall_sum[0] || 0,
+    kind: (d.snowfall_sum[0] || 0) > 0 ? (/rain|drizzle|shower/i.test(label) ? "mix" : "snow") : "rain"
   });
 }
 
